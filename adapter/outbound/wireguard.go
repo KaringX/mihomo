@@ -16,6 +16,7 @@ import (
 
 	"github.com/metacubex/mihomo/common/atomic"
 	"github.com/metacubex/mihomo/component/dialer"
+	"github.com/metacubex/mihomo/component/networkmanager"
 	"github.com/metacubex/mihomo/component/proxydialer"
 	"github.com/metacubex/mihomo/component/resolver"
 	"github.com/metacubex/mihomo/component/slowdown"
@@ -45,6 +46,8 @@ const (
 type wireguardGoDevice interface {
 	Close()
 	IpcSet(uapiConf string) error
+	BindUpdate() error //meta-improve
+	BindClose() error  //meta-improve
 }
 
 type WireGuard struct {
@@ -513,6 +516,7 @@ func (w *WireGuard) init(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	networkmanager.DefaultNetworkManager.RegisterNetworkDefaultInterfaceUpdate(w.BindUpdate)
 	w.updateServerAddr(ctx)
 	return nil
 }
@@ -884,4 +888,15 @@ func (w *WireGuard) ProxyInfo() C.ProxyInfo {
 // IsL3Protocol implements C.ProxyAdapter
 func (w *WireGuard) IsL3Protocol(metadata *C.Metadata) bool {
 	return true
+}
+
+func (w *WireGuard) BindUpdate(interfaceName string, interfaceIndex int32, isExpensive bool, isConstrained bool) { //meta-improve
+	if w.device == nil {
+		return
+	}
+	if interfaceIndex < 0 {
+		w.device.BindClose()
+		return
+	}
+	w.device.BindUpdate()
 }
