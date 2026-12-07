@@ -67,9 +67,10 @@ type WireGuard struct {
 	connectAddr   M.Socksaddr
 	localPrefixes []netip.Prefix
 
-	serverAddrMap   map[M.Socksaddr]netip.AddrPort
-	serverAddrTime  atomic.TypedValue[time.Time]
-	serverAddrMutex sync.Mutex
+	serverAddrMap           map[M.Socksaddr]netip.AddrPort
+	serverAddrTime          atomic.TypedValue[time.Time]
+	serverAddrMutex         sync.Mutex
+	unregisterNetworkUpdate func() //meta-improve
 }
 
 type WireGuardOption struct {
@@ -494,7 +495,7 @@ func NewWireGuard(option WireGuardOption) (*WireGuard, error) {
 			IPv6: has6,
 		})
 	}
-	networkmanager.DefaultNetworkManager.RegisterNetworkDefaultInterfaceUpdate(outbound.BindUpdate) //meta-improve
+
 	return outbound, nil
 }
 
@@ -606,6 +607,7 @@ func (w *WireGuard) init0(ctx context.Context) (err error) {
 		return err
 	}
 	w.device, w.tunDevice = wgDevice, tunDevice
+	w.unregisterNetworkUpdate = networkmanager.DefaultNetworkManager.RegisterNetworkDefaultInterfaceUpdate(w.BindUpdate) //meta-improve
 	w.initOk.Store(true)
 	return nil
 }
@@ -811,7 +813,12 @@ func (w *WireGuard) Close() error {
 	w.runCancel()
 	w.deviceMutex.Lock()
 	wgDevice := w.device
+	unregister := w.unregisterNetworkUpdate //meta-improve
+	w.unregisterNetworkUpdate = nil         //meta-improve
 	w.deviceMutex.Unlock()
+	if unregister != nil { //meta-improve
+		unregister()
+	}
 	if wgDevice != nil {
 		wgDevice.Close()
 	}
@@ -894,12 +901,12 @@ func (w *WireGuard) BindUpdate(interfaceName string, interfaceIndex int32, isExp
 	w.deviceMutex.Lock()
 	wgDevice := w.device
 	w.deviceMutex.Unlock()
-	if wgDevice == nil {
+	if wgDevice == nil || w.runCtx.Err() != nil {
 		return
 	}
 	if interfaceIndex < 0 {
 		wgDevice.BindClose()
 		return
 	}
-	wgDevice.BindUpdate()
+	_ = wgDevice.BindUpdate()
 }
