@@ -494,7 +494,7 @@ func NewWireGuard(option WireGuardOption) (*WireGuard, error) {
 			IPv6: has6,
 		})
 	}
-
+	networkmanager.DefaultNetworkManager.RegisterNetworkDefaultInterfaceUpdate(outbound.BindUpdate) //meta-improve
 	return outbound, nil
 }
 
@@ -516,7 +516,7 @@ func (w *WireGuard) init(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	networkmanager.DefaultNetworkManager.RegisterNetworkDefaultInterfaceUpdate(w.BindUpdate)
+
 	w.updateServerAddr(ctx)
 	return nil
 }
@@ -891,12 +891,15 @@ func (w *WireGuard) IsL3Protocol(metadata *C.Metadata) bool {
 }
 
 func (w *WireGuard) BindUpdate(interfaceName string, interfaceIndex int32, isExpensive bool, isConstrained bool) { //meta-improve
-	if w.device == nil {
+	w.deviceMutex.Lock()
+	wgDevice := w.device
+	w.deviceMutex.Unlock()
+	if wgDevice == nil {
 		return
 	}
 	if interfaceIndex < 0 {
-		w.device.BindClose()
+		wgDevice.BindClose()
 		return
 	}
-	w.device.BindUpdate()
+	wgDevice.BindUpdate()
 }
